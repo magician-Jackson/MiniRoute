@@ -154,17 +154,53 @@ def parse_subscription(data, decode=True):
 
 import yaml
 
-def configuration(path, secret):
+latency_file = home/'latency.json'
+default_latency = dict(unified=True, url='https://www.gstatic.com/generate_204',
+                       timeout=5000, samples=1)
+
+
+def validate_latency(options):
+    if not isinstance(options, dict) or options.keys() != default_latency.keys():
+        raise ImportProblem('测速设置不完整，请刷新面板。')
+    if (type(options['unified']) is not bool or type(options['samples']) is not int
+            or options['samples'] not in (1, 3, 5)):
+        raise ImportProblem('请选择测速模式和次数。')
+    if type(options['timeout']) is not int or not 1000 <= options['timeout'] <= 30000:
+        raise ImportProblem('超时应为 1000 到 30000 毫秒的整数。')
+    url = options['url']
+    try:
+        u = urlsplit(url)
+        if (not isinstance(url, str) or not url.isascii() or len(url)>1024
+                or u.scheme not in ('http','https') or not u.hostname or u.port == 0
+                or u.username is not None or u.fragment or '\\' in url
+                or any(ord(c)<=32 or ord(c)==127 for c in url)):
+            raise ValueError()
+    except (ValueError, TypeError, AttributeError):
+        raise ImportProblem('请输入公开的 HTTP(S) 测速地址，不能带账号或密码。') from None
+    return options
+
+
+def latency():
+    if not latency_file.exists():
+        return default_latency.copy()
+    return validate_latency(json.loads(latency_file.read_text(encoding='utf8')))
+
+
+def configuration(path, secret, options=None):
+    options = options or latency()
     rules = json.loads((base/'rules.json').read_text(encoding='utf-8-sig'))
+    health = {'enable':True,'lazy':False,'interval':300,
+              'url':options['url'],'timeout':options['timeout']}
     return {
+        'unified-delay':options['unified'],
         'mixed-port':proxy_port(), 'allow-lan':False, 'bind-address':'127.0.0.1',
         'external-controller':'127.0.0.1:19091', 'secret':secret,
         'mode':'rule', 'log-level':'silent', 'profile':{'store-selected':True},
-        'proxy-providers':{'Supply':{'type':'file','path':'./'+path.name}},
+        'proxy-providers':{'Supply':{'type':'file','path':'./'+path.name,'health-check':health}},
         'proxy-groups':[
             {'name':'Route','type':'select','proxies':['Auto'],'use':['Supply']},
             {'name':'Auto','type':'url-test','use':['Supply'],'interval':300,
-             'lazy':False,'tolerance':50,'url':'https://www.gstatic.com/generate_204'}],
+             'lazy':False,'tolerance':50,'url':options['url'],'timeout':options['timeout']}],
         'rules':rules
     }
 
@@ -345,12 +381,51 @@ def refresh(link=None, preview=False):
         pending.unlink(missing_ok=True)
 
 
-def call(path, method='GET', payload=None):
+def call(path, method='GET', payload=None, timeout=12):
     token = json.loads(cfg.read_text(encoding='utf8'))['secret']
     req = net.Request(api+path,method=method,headers={'Authorization':'Bearer '+token,
                       'Content-Type':'application/json'},data=json.dumps(payload).encode() if payload else None)
-    with web.open(req,timeout=12) as f:
+    with web.open(req,timeout=timeout) as f:
         return json.loads(f.read() or b'null')
+
+
+def save_latency(options):
+    validate_latency(options)
+    pending = latency_file.with_suffix('.tmp')
+    pending.write_text(json.dumps(options), encoding='utf8')
+    try:
+        if running():
+            previous = json.loads(cfg.read_text(encoding='utf8'))
+            live = call('/configs')
+            previous['mode'] = live['mode']
+            previous['mixed-port'] = live['mixed-port']
+            selected = call('/proxies/Route')['now']
+            updated = configuration(nodes, previous['secret'], options)
+            updated['mode'] = live['mode']
+            keys = ('unified-delay','proxy-providers','proxy-groups')
+            if any(previous.get(k)!=updated[k] for k in keys) or live['unified-delay']!=options['unified']:
+                # Only reload latency-related fields. Keep the running listener and rules.
+                updated = dict(previous, **{k:updated[k] for k in keys})
+                def reload_core(conf):
+                    call('/configs','PUT',{'payload':json.dumps(conf)})
+                    if live['mode']=='global':
+                        call('/proxies/GLOBAL','PUT',{'name':'Route'})
+                    call('/proxies/Route','PUT',{'name':selected})
+                    if call('/configs')['unified-delay'] != conf.get('unified-delay',False):
+                        raise RuntimeError('Mihomo did not apply delay settings')
+                    staging = cfg.with_suffix('.tmp')
+                    staging.write_text(json.dumps(conf),encoding='utf8')
+                    staging.replace(cfg)
+                try:
+                    reload_core(updated)
+                    pending.replace(latency_file)
+                except Exception:
+                    reload_core(previous)
+                    raise
+                return
+        pending.replace(latency_file)
+    finally:
+        pending.unlink(missing_ok=True)
 
 def running():
     try:

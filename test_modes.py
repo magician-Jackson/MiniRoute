@@ -13,6 +13,16 @@ from playwright.sync_api import sync_playwright
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 class Handler(BaseHTTPRequestHandler):
  def do_CONNECT(self):
+  if self.path.endswith(':19684'):
+   time.sleep(.12)
+   self.send_response(200)
+   self.end_headers()
+   for _ in range(2):
+    if not self.rfile.readline():break
+    while self.rfile.readline().strip():pass
+    time.sleep(.015)
+    self.wfile.write(b'HTTP/1.1 204 No Content\r\n\r\n')
+   return
   self.send_response(200)
   self.end_headers()
   if not self.path.endswith(':19685'):return
@@ -45,11 +55,30 @@ try:
   page.set_default_timeout(5000)
   page.goto(panel.URL)
   page.wait_for_selector('#global:enabled')
+  assert page.input_value('#strategy')=='unified'
   test(b'direct')
   for mode in ['global','rule','global']:
    page.click('#'+mode)
    page.wait_for_selector('#'+mode+'[aria-pressed=true]')
    test(b'proxy' if mode=='global' else b'direct')
+  page.fill('#target','http://example.org:19684/test')
+  page.fill('#timeout','2500')
+  page.select_option('#samples','3')
+  for mode in ['first','unified']:
+   page.select_option('#strategy',mode)
+   page.click('#applyLatency')
+   page.wait_for_selector('#applyLatency:enabled')
+   assert route.call('/configs')['unified-delay']==(mode=='unified'),page.inner_text('#msg')
+   assert panel.snapshot()['mode']=='global'
+   assert route.call('/proxies/Auto')['testUrl']=='http://example.org:19684/test'
+   for button in ['.foot button','#test']:
+    page.click(button)
+    page.wait_for_selector('#test:enabled')
+    result=panel.snapshot()['nodes'][0]
+    print(mode,button,result)
+    assert result['successes']==3
+    assert (result['delay']>=120)==(mode=='first')
+    assert panel.snapshot()['selected']=='Auto'
   for w in (390,1300):
    page.set_viewport_size(dict(width=w,height=800))
    assert page.evaluate('document.documentElement.scrollWidth')==w
@@ -58,6 +87,7 @@ try:
  assert panel.snapshot()['mode']=='global'
  panel.launch()
  time.sleep(.5)
+ assert panel.snapshot()['latency']==dict(unified=True,url='http://example.org:19684/test',samples=3,timeout=2500)
  test(b'proxy')
 finally:
  if route.running():panel.stop()

@@ -4,6 +4,7 @@ import sys
 import threading
 import time
 import webbrowser
+from statistics import median
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 import route as r
@@ -11,19 +12,55 @@ import route as r
 HOST = '127.0.0.1:19092'
 URL = 'http://' + HOST
 lock = threading.Lock()
+measurements = {}
+
+
+def measure(name=None):
+    options = r.latency()
+    names = [p['name'] for p in r.call('/providers/proxies/Supply')['proxies']]
+    if name is not None and name not in names:
+        raise r.ImportProblem('节点已变更，请刷新列表。')
+    path = ('/providers/proxies/Supply/'+quote(name,safe='')+'/healthcheck'
+            if name is not None else '/group/Auto/delay')
+    path += '?url='+quote(options['url'],safe='')+'&timeout='+str(options['timeout'])
+    values = {key:[] for key in ([name] if name is not None else names)}
+    for _ in range(options['samples']):
+        try:
+            result = r.call(path, timeout=options['timeout']/1000+5)
+        except r.HTTPError as e:
+            if e.code not in (503,504):
+                raise
+            result = {}
+        for key, series in values.items():
+            series.append((result or {}).get('delay' if name is not None else key,0))
+    for p in r.call('/providers/proxies/Supply')['proxies']:
+        if p['name'] not in values:
+            continue
+        series = values[p['name']]
+        valid = [v for v in series if v>0]
+        stamp = p['history'][-1]['time'] if p['history'] else None
+        measurements[p['name']] = (stamp,dict(
+            delay=round(median(valid)) if valid else 0,
+            attempts=len(series), successes=len(valid)))
 
 
 def snapshot():
-    info=dict(port=r.proxy_port(), subscribed=r.subscription.exists(), ready=r.nodes.exists())
+    info=dict(port=r.proxy_port(), subscribed=r.subscription.exists(), ready=r.nodes.exists(),
+              latency=r.latency())
     if not r.running():
         return dict(on=False,mode=r.saved_mode(),**info)
     group = r.call('/proxies/Route')
     items = []
     for p in r.call('/providers/proxies/Supply')['proxies']:
         if p['name'] in group['all']:
-            items.append(dict(name=p['name'], kind=p['type'],
-                              delay=p['history'][-1]['delay'] if p['history'] else None))
-    return dict(on=True, mode=r.call('/configs')['mode'], selected=group['now'], auto=r.call('/proxies/Auto')['now'],
+            last = p['history'][-1] if p['history'] else {}
+            stamp, stats = measurements.get(p['name'], (None,None))
+            if not stats or stamp!=last.get('time'):
+                stats = dict(delay=last.get('delay'))
+            items.append(dict(name=p['name'], kind=p['type'], **stats))
+    live = r.call('/configs')
+    info['latency']['unified'] = live['unified-delay']
+    return dict(on=True, mode=live['mode'], selected=group['now'], auto=r.call('/proxies/Auto')['now'],
                 version=r.call('/version')['version'], nodes=items,**info)
 
 
@@ -61,7 +98,11 @@ def stop():
 
 
 def action(op, data):
-    if op=='mode':
+    if op in ('stop','start','update','import','latency'):
+        measurements.clear()
+    if op=='latency':
+        r.save_latency(data)
+    elif op=='mode':
         r.change_mode(data['mode'])
     elif op in ('import','preview'):
         link=data['link'].strip()
@@ -85,7 +126,7 @@ def action(op, data):
             raise ValueError()
         r.call('/proxies/Route','PUT',{'name':name})
     elif op=='test':
-        r.call('/group/Auto/delay?url='+quote('https://www.gstatic.com/generate_204',safe='')+'&timeout=5000')
+        measure(data.get('name'))
     else:
         raise ValueError()
 

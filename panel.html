@@ -29,6 +29,20 @@ footer{margin:24px 0 40px}input{width:180px}button:focus-visible{outline:3px sol
 .hero .modes button{padding:6px 17px;border:0;background:transparent;color:#d0e2ee}
 .hero .modes button[aria-pressed=true]{background:#72efcd;color:#0a3544;font-weight:600}
 .hero .modes button:hover{box-shadow:inset 0 0 0 1px #72efcd}
+#latencyForm{margin-top:12px;background:white;border:1px solid #dbe3ec;border-radius:14px;padding:16px 20px}
+#latencyForm label{display:flex;flex-direction:column;gap:5px;font-size:13px}
+#latencyForm .tools{align-items:end}
+#latencyForm small{display:block;margin-top:8px}
+#latencyForm input,#latencyForm select{width:100%;min-width:0;font-size:14px}
+#latencyForm button{background:#08786f;color:white}
+.target{flex:1 1 250px;min-width:0}
+.card{display:flex;flex-direction:column;overflow:hidden;border:1px solid #dbe3ec;background:white;border-radius:13px}
+.card.active{border-color:#0a9a82;background:#e5faf4}
+.card .node{width:100%;flex:1;border:0;border-radius:0;background:transparent}
+.card .node:hover{background:#eefaf7}
+.foot{display:flex;align-items:center;justify-content:space-between;padding:0 14px 9px;gap:4px}
+.foot button{background:transparent;font-size:13px;padding:4px 9px;color:#08786f}
+@media(max-width:620px){#latencyForm label{flex:1 1 100px}#latencyForm .target{flex-basis:100%}}
 </style>
 <header><div class="brand"><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#0a847b"/><path d="M8 24V12l10 10 10-10v12" stroke="white" fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>MiniRoute</div><span class="muted" id="version">Mihomo</span></header>
 <main>
@@ -39,7 +53,7 @@ footer{margin:24px 0 40px}input{width:180px}button:focus-visible{outline:3px sol
 <button id="rule" title="按分流规则选择直连或代理" disabled>规则</button>
 <button id="global" title="所有发给本机代理的新连接均使用当前节点" disabled>全局</button>
 </div></div>
-<div class="metrics row"><div class="sub">HTTP / SOCKS5<b id="addr">—</b></div><div class="sub">测速成功 / 总数<b id="healthy">—</b></div><div class="sub">当前延迟<b id="delay">—</b></div><button class="primary" id="edge">打开代理版 Edge ↗</button></div>
+<div class="metrics row"><div class="sub">HTTP / SOCKS5<b id="addr">—</b></div><div class="sub">测速成功 / 总数<b id="healthy">—</b></div><div class="sub"><span id="delayLabel">当前延迟</span><b id="delay">—</b></div><button class="primary" id="edge">打开代理版 Edge ↗</button></div>
 </div>
 <div class="settings">
 <form id="importForm"><label for="link">导入代理链接<span id="source"></span></label>
@@ -49,6 +63,16 @@ footer{margin:24px 0 40px}input{width:180px}button:focus-visible{outline:3px sol
 <div class="tools"><input id="port" type="number" required min="1" max="65535"><button id="save">保存端口</button></div>
 <small>HTTP 与 SOCKS5 共用，面板地址不变。</small></form>
 </div>
+<form id="latencyForm">
+<div class="tools">
+<label>测速模式<select id="strategy"><option value="unified">统一延迟</option><option value="first">首次连接</option></select></label>
+<label class="target">测速地址<input id="target" type="url" maxlength="1024" required></label>
+<label>超时（毫秒）<input id="timeout" type="number" required min="1000" max="30000" style="width:110px"></label>
+<label>手动测速<select id="samples"><option value="1">单次</option><option value="3">3 次取中位数</option><option value="5">5 次取中位数</option></select></label>
+<button id="applyLatency">保存测速设置</button>
+</div>
+<small id="latencyHint">统一延迟优先计时第二次请求，首次连接包含握手。请使用公开测速地址。</small>
+</form>
 <div id="msg" role="status"></div>
 <section><div class="row"><h2>节点选择</h2><div class="tools"><button id="auto">自动选择</button><button id="test">全部测速</button><button id="update">更新订阅</button></div></div>
 <div class="tools"><input id="search" placeholder="搜索节点或协议" aria-label="搜索节点或协议"><select id="sort" aria-label="排序"><option>订阅顺序</option><option>延迟从低到高</option></select><label><input type="checkbox" style="width:auto" id="only"> 仅显示测速成功</label></div>
@@ -58,7 +82,7 @@ footer{margin:24px 0 40px}input{width:180px}button:focus-visible{outline:3px sol
 <script>
 const $=id=>document.getElementById(id), set=(id,text)=>$(id).textContent=text
 let state={on:false},busy=false,serial=0
-const lag=d=>d==null?'未测速':d===0?'超时':d+' ms'
+const lag=d=>d==null?'未测速':d===0?'失败':d+' ms'
 function draw(){
  const s=state,list=s.nodes||[],auto=s.selected==='Auto',name=auto?s.auto:s.selected
  set('version','Mihomo '+(s.version||''));set('state',s.on?'●  代理运行中':'○  代理已停止')
@@ -70,6 +94,15 @@ function draw(){
  set('info',s.on?(auto?'自动选择 · 每 5 分钟测速':'手动选择')+(s.mode==='global'?'  /  全局代理':'  /  规则分流'):'启动代理后即可查看节点和延迟')
  set('healthy',s.on?list.filter(p=>p.delay>0).length+' / '+list.length:'—')
  set('delay',s.on?lag(list.find(p=>p.name===name)?.delay):'—')
+ const opts=s.latency
+ if(opts)set('delayLabel',opts.unified?'统一延迟':'首次连接')
+ if(opts&&$('latencyForm').dataset.last!==JSON.stringify(opts)){
+  $('strategy').value=opts.unified?'unified':'first'
+  $('target').value=opts.url;$('samples').value=opts.samples;$('timeout').value=opts.timeout
+  $('latencyForm').dataset.last=JSON.stringify(opts)
+ }
+ if(opts)set('latencyHint',(opts.unified?'统一延迟优先计时第二次请求。':'首次连接包含建连与握手。')+'手动多次取成功样本的中位数，下一轮自动测速更新为单次值。请使用公开测速地址。')
+ for(const el of $('latencyForm').elements)el.disabled=busy||!opts
  for(let id of ['auto','test'])$(id).disabled=busy||!s.on
  set('source',s.subscribed?'已配置订阅':s.ready?'已配置节点':'尚未导入')
  if(!s.ready&&!s.on)set('info','先粘贴链接并验证导入，再点击启动代理。导入无需启动代理。')
@@ -94,19 +127,39 @@ function draw(){
   d.className=p.delay==null?'muted':!p.delay?'fail':p.delay>300?'slow':'good'
   tag.textContent=active?(auto?'自动选中':'已选中'):''
   el.onclick=()=>run('select',{name:p.name})
-  grid.append(el)
+  const card=document.createElement('div'),foot=document.createElement('div')
+  card.className='card'+(active?' active':'');foot.className='foot'
+  const stats=document.createElement('small'),probe=document.createElement('button')
+  stats.textContent=p.attempts>1?'中位数 · 成功 '+p.successes+'/'+p.attempts:p.attempts?'手动单次':''
+  probe.textContent='测速';probe.disabled=busy
+  probe.setAttribute('aria-label','测速 '+p.name)
+  probe.onclick=()=>run('test',{name:p.name})
+  foot.append(stats,probe);card.append(el,foot);grid.append(card)
  }
 }
 async function run(op,data={}){
  if(busy)return
+ if(op==='test'&&Object.entries(readSettings()).some(([k,v])=>state.latency[k]!==v)){
+   set('msg','测速选项已修改，请先保存测速设置。')
+   return
+ }
  const seq=++serial
- if(op!=='status'){busy=true;draw();set('msg',op==='test'?'正在测试全部节点，请稍候…':'正在处理…')}
+ if(op!=='status'){busy=true;draw();set('msg',op==='test'?'正在测试'+(data.name||'全部节点')+'，请稍候…':'正在处理…')}
  try{
   const res=await fetch('/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
   const s=await res.json()
   if(seq!==serial)return
   if(!res.ok)throw Error(s.message||({port:'请检查端口是否被占用或保留（19091、19092）。'})[op]||s.error||'请求被拒绝')
   state=s
+  if(op==='latency'){
+    set('msg','测速设置已保存。'+(s.on?'可点击单个节点的「测速」或「全部测速」。':'启动代理后生效。'))
+    return
+  }
+  if(op==='test'&&data.name){
+    const p=s.nodes.find(p=>p.name===data.name)
+    set('msg',data.name+' · '+lag(p?.delay)+(p?.attempts?' · 成功 '+p.successes+'/'+p.attempts:''))
+    return
+  }
   if(op==='preview'){
     set('msg','验证通过，Mihomo 可加载 '+s.imported+' 个节点。未测试连通性，未更改当前配置。')
     return
@@ -133,6 +186,13 @@ async function run(op,data={}){
   }else set('msg','操作失败 · '+e.message)
  }
  finally{if(seq===serial){busy=false;draw();if(!state.port)set('state','○  面板未连接')}}
+}
+function readSettings(){
+ return {unified:$('strategy').value==='unified',url:$('target').value.trim(),timeout:Number($('timeout').value),samples:Number($('samples').value)}
+}
+$('latencyForm').onsubmit=e=>{
+ e.preventDefault()
+ run('latency',readSettings())
 }
 $('preview').onclick=()=>{
  if($('link').reportValidity())run('preview',{link:$('link').value.trim()})
