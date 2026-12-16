@@ -3,7 +3,11 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
-home = Path(os.environ['LOCALAPPDATA']) / 'MiniRouteA'
+local = Path(os.environ['LOCALAPPDATA'])
+home = local / 'MiniRoute'
+legacy = local / 'MiniRouteA'
+if not home.exists() and legacy.is_dir():
+    home = legacy
 home.mkdir(exist_ok=True)
 base = Path(__file__).resolve().parent
 core = base / 'core/mihomo-windows-amd64-v1.exe'

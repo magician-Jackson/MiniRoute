@@ -1,16 +1,16 @@
-# MiniRoute A
+# MiniRoute
 
 在 Windows 上用本地网页管理 [Mihomo](https://github.com/MetaCubeX/mihomo)。从订阅链接导入节点，按延迟选择线路，在规则和全局模式之间切换。自带独立的 Edge 启动入口，无需修改 Windows 系统代理。
 
-**[下载 Windows x64 免安装版](https://github.com/magician-Jackson/MiniRouteA/releases/latest)** · [从源码运行](#从源码运行) · [常见问题](#常见问题)
+**[下载 Windows x64 免安装版](https://github.com/magician-Jackson/MiniRoute/releases/latest)** · [从源码运行](#从源码运行) · [常见问题](#常见问题)
 
-![MiniRoute A 面板，展示模式切换、订阅导入、端口和节点延迟](docs/panel.png)
+![MiniRoute 面板，展示模式切换、订阅导入、端口和节点延迟](docs/panel.png)
 
 截图中的节点和延迟为演示数据。软件不附带订阅或代理服务，需要自备可信链接。
 
 ## 首次使用
 
-1. 在 [Releases](https://github.com/magician-Jackson/MiniRouteA/releases) 下载 **MiniRouteA-Windows-x64-v2.zip**。选择 **全部解压**。GitHub 自动生成的 `Source code` 压缩包只含源码。
+1. 在 [Releases](https://github.com/magician-Jackson/MiniRoute/releases) 下载 **MiniRoute-Windows-x64-v2.zip**。选择 **全部解压**。GitHub 自动生成的 `Source code` 压缩包只含源码。
 2. 双击 **Panel.cmd**，保持命令窗口打开。浏览器没有自动打开时，访问 [本机控制面板](http://127.0.0.1:19092/)。
 3. 粘贴 HTTPS 订阅或单节点链接。先点 **仅验证** 查看能加载的节点数，再点 **验证并导入**。导入成功后会替换现有列表。
 4. 点击 **启动代理** 和 **全部测速**。可以保持自动选择，也可以点节点卡片手动切换。验证成功只说明配置可以加载，实际连通性以测速和访问结果为准。
@@ -37,7 +37,7 @@
 
 点击 **更新订阅** 可立即刷新。启动时若订阅缓存超过 24 小时，程序尝试更新，下载失败时沿用缓存。单节点没有订阅更新功能。
 
-**不要公开订阅地址或上传用户数据目录。** 数据保存在 `%LOCALAPPDATA%\MiniRouteA`。订阅地址由 Windows 当前用户加密保存，节点文件和控制密钥含明文凭据。换电脑或 Windows 账户后请重新导入。面板仅限本机，勿转发控制端口。
+**不要公开订阅地址或上传用户数据目录。** 数据保存在 `%LOCALAPPDATA%\MiniRoute` (升级用户沿用旧目录)。订阅地址由 Windows 当前用户加密保存，节点文件和控制密钥含明文凭据。换电脑或 Windows 账户后请重新导入。面板仅限本机，勿转发控制端口。
 
 ## 常见问题
 
@@ -53,8 +53,8 @@
 准备 Windows x64、Git 和 Python 3.11 或更高版本。在 PowerShell 中执行以下命令。安装脚本会安装 PyYAML、下载并校验 Mihomo，随后启动面板。
 
 ```powershell
-git clone https://github.com/magician-Jackson/MiniRouteA.git
-cd MiniRouteA
+git clone https://github.com/magician-Jackson/MiniRoute.git
+cd MiniRoute
 .\setup.ps1
 ```
 
@@ -70,8 +70,8 @@ python test_modes.py
 python portable-build/build.py
 ```
 
-构建脚本下载并校验嵌入式 Python 和对应的 Mihomo 源码，生成 `MiniRouteA-Windows-x64-v2.zip`。打包文件按清单选取，不读取当前用户的订阅。
+构建脚本下载并校验嵌入式 Python 和对应的 Mihomo 源码，生成 `MiniRoute-Windows-x64-v2.zip`。打包文件按清单选取，不读取当前用户的订阅。
 
 ## 许可证
 
-MiniRoute A 采用 [GPL-3.0-only](LICENSE)。[Mihomo](https://github.com/MetaCubeX/mihomo/tree/v1.19.35)、[Python](https://www.python.org/) 和 [PyYAML](https://github.com/yaml/pyyaml) 各自保留原许可证。免安装包内附第三方许可和对应版本的 Mihomo 源码。
+MiniRoute 采用 [GPL-3.0-only](LICENSE)。[Mihomo](https://github.com/MetaCubeX/mihomo/tree/v1.19.35)、[Python](https://www.python.org/) 和 [PyYAML](https://github.com/yaml/pyyaml) 各自保留原许可证。免安装包内附第三方许可和对应版本的 Mihomo 源码。
