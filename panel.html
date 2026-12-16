@@ -1,0 +1,166 @@
+﻿<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MiniRoute Panel · 代理控制台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#162d43;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif}
+main,header{max-width:1110px;margin:auto;padding:0 24px}header,.row,.tools,button,.brand{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.row{justify-content:space-between}header{height:80px}.brand{font-size:21px;font-weight:700;letter-spacing:-.5px}
+svg{width:35px}small,.muted{color:#62768b}button,input,select{font:inherit;border:1px solid #dbe3ec;background:white;border-radius:9px;padding:9px 15px;color:inherit}
+button,select{cursor:pointer}button:hover,.node:hover{border-color:#088879;background:#eefaf7}button:disabled{opacity:.5;cursor:wait}
+.hero{background:linear-gradient(112deg,#102640,#12485b);color:white;border-radius:20px;padding:28px 32px;position:relative;overflow:hidden}
+.hero:before{content:"";position:absolute;top:-170px;right:-70px;border:1px solid #6fd9d633;border-radius:50%;width:440px;height:440px;box-shadow:0 0 0 36px #6fd9d610,0 0 0 75px #6fd9d610,0 0 0 120px #6fd9d610;pointer-events:none}
+.hero>*{position:relative}.hero button{border-color:#ffffff55;background:#ffffff0d}.hero button:hover{background:#ffffff22}
+.hero .primary{background:#72efcd;color:#0a3544;border-color:transparent;font-weight:600}.hero .primary:hover{background:#afffe5}
+#state{color:#85f4d4}h1{font-size:30px;margin:16px 0 3px;overflow-wrap:anywhere}.sub{color:#bdd5e2}
+.metrics{margin-top:26px;display:flex;gap:7%;flex-wrap:wrap}.metrics b{display:block;font-size:19px;margin-top:3px;color:white}
+h2{font-size:20px;margin:0}section{margin-top:26px}#msg{min-height:22px;margin:12px 0;color:#486078}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(238px,1fr));gap:12px}
+.node{display:grid;grid-template-columns:1fr auto;text-align:left;gap:5px 10px;padding:17px;border-radius:13px}
+.node b{overflow-wrap:anywhere;font-size:15px}.node small{font-size:12px}.active{background:#e5faf4;border-color:#0a9a82}
+.good{color:#007960}.slow{color:#a15b0b}.fail{color:#ac4545}.pill{font-size:12px;color:#007960;font-weight:bold}
+footer{margin:24px 0 40px}input{width:180px}button:focus-visible{outline:3px solid #49cdb5}
+@media(max-width:620px){main,header{padding:0 14px}.hero{padding:20px}.metrics{gap:16px}h1{font-size:24px}.metrics b{font-size:16px}.tools{gap:6px}input{width:100%}header{height:68px}}
+.settings{background:white;border:1px solid #dbe3ec;border-radius:15px;padding:18px 20px;margin-top:16px;display:grid;grid-template-columns:2fr 1fr;gap:22px}
+.settings label{display:block;font-weight:600;margin-bottom:8px}.settings input{flex:1;min-width:80px;width:0}
+.settings small{display:block;margin-top:7px}.settings button{background:#08786f;color:white}
+#source{font-weight:400;color:#567086;margin-left:10px}#msg{overflow-wrap:anywhere}
+@media(max-width:760px){.settings{grid-template-columns:1fr;gap:16px}}
+.modes{display:flex;gap:3px;background:#081e3466;padding:4px;border-radius:11px}
+.hero .modes button{padding:6px 17px;border:0;background:transparent;color:#d0e2ee}
+.hero .modes button[aria-pressed=true]{background:#72efcd;color:#0a3544;font-weight:600}
+.hero .modes button:hover{box-shadow:inset 0 0 0 1px #72efcd}
+</style>
+<header><div class="brand"><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#0a847b"/><path d="M8 24V12l10 10 10-10v12" stroke="white" fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>MiniRoute</div><span class="muted" id="version">Mihomo</span></header>
+<main>
+<div class="hero">
+<div class="row"><b id="state">正在连接…</b><button id="toggle" disabled>启动代理</button></div>
+<div class="row"><div><h1 id="current">代理控制台</h1><div class="sub" id="info"></div></div>
+<div class="modes" role="group" aria-label="代理模式">
+<button id="rule" title="按分流规则选择直连或代理" disabled>规则</button>
+<button id="global" title="所有发给本机代理的新连接均使用当前节点" disabled>全局</button>
+</div></div>
+<div class="metrics row"><div class="sub">HTTP / SOCKS5<b id="addr">—</b></div><div class="sub">测速成功 / 总数<b id="healthy">—</b></div><div class="sub">当前延迟<b id="delay">—</b></div><button class="primary" id="edge">打开代理版 Edge ↗</button></div>
+</div>
+<div class="settings">
+<form id="importForm"><label for="link">导入代理链接<span id="source"></span></label>
+<div class="tools"><input id="link" type="password" required autocomplete="new-password" placeholder="粘贴 HTTPS 订阅或单节点链接"><button type="button" id="preview" style="background:white;color:#08786f">仅验证</button><button id="import">验证并导入</button></div>
+<small>HTTPS 订阅支持 Clash / ClashX YAML、JSON、Base64 和纯文本节点列表。单节点支持 SS、VMess、VLESS、Trojan、Hysteria2、AnyTLS 等。仅验证不会替换当前配置。</small></form>
+<form id="portForm"><label for="port">本机代理端口</label>
+<div class="tools"><input id="port" type="number" required min="1" max="65535"><button id="save">保存端口</button></div>
+<small>HTTP 与 SOCKS5 共用，面板地址不变。</small></form>
+</div>
+<div id="msg" role="status"></div>
+<section><div class="row"><h2>节点选择</h2><div class="tools"><button id="auto">自动选择</button><button id="test">全部测速</button><button id="update">更新订阅</button></div></div>
+<div class="tools"><input id="search" placeholder="搜索节点或协议" aria-label="搜索节点或协议"><select id="sort" aria-label="排序"><option>订阅顺序</option><option>延迟从低到高</option></select><label><input type="checkbox" style="width:auto" id="only"> 仅显示测速成功</label></div>
+<div id="grid" style="margin-top:15px"></div></section>
+<footer class="muted">仅本机可用 · 每 5 秒刷新状态</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id), set=(id,text)=>$(id).textContent=text
+let state={on:false},busy=false,serial=0
+const lag=d=>d==null?'未测速':d===0?'超时':d+' ms'
+function draw(){
+ const s=state,list=s.nodes||[],auto=s.selected==='Auto',name=auto?s.auto:s.selected
+ set('version','Mihomo '+(s.version||''));set('state',s.on?'●  代理运行中':'○  代理已停止')
+ set('toggle',s.on?'停止代理':'启动代理');set('current',s.on?name:'代理未启动')
+ for(const mode of ['rule','global']){
+  $(mode).setAttribute('aria-pressed',String(mode===s.mode))
+  $(mode).disabled=busy||!s.mode||mode===s.mode
+ }
+ set('info',s.on?(auto?'自动选择 · 每 5 分钟测速':'手动选择')+(s.mode==='global'?'  /  全局代理':'  /  规则分流'):'启动代理后即可查看节点和延迟')
+ set('healthy',s.on?list.filter(p=>p.delay>0).length+' / '+list.length:'—')
+ set('delay',s.on?lag(list.find(p=>p.name===name)?.delay):'—')
+ for(let id of ['auto','test'])$(id).disabled=busy||!s.on
+ set('source',s.subscribed?'已配置订阅':s.ready?'已配置节点':'尚未导入')
+ if(!s.ready&&!s.on)set('info','先粘贴链接并验证导入，再点击启动代理。导入无需启动代理。')
+ set('addr',s.port?'127.0.0.1:'+s.port:'—')
+ if(s.port&&$('port').dataset.last!==String(s.port)){
+   $('port').value=s.port;$('port').dataset.last=s.port
+ }
+ for(let id of ['toggle','edge'])$(id).disabled=busy||(!s.ready&&!s.on)
+ $('update').disabled=busy||!s.subscribed
+ for(let id of ['save','preview','import','link','port'])$(id).disabled=busy
+ const grid=$('grid'),q=$('search').value.trim().toLowerCase()
+ let rows=list.filter(p=>(p.name+' '+p.kind).toLowerCase().includes(q)&&(!$('only').checked||p.delay>0))
+ if($('sort').selectedIndex)rows.sort((a,b)=>(a.delay||Infinity)-(b.delay||Infinity))
+ grid.replaceChildren()
+ if(!rows.length)grid.textContent=s.on?'没有匹配的节点':''
+ for(const p of rows){
+  const el=document.createElement('button'),active=p.name===name
+  el.className='node'+(active?' active':'');el.disabled=busy
+  el.innerHTML='<b></b><span></span><small></small><small class="pill"></small>'
+  const [title,d,kind,tag]=el.children
+  title.textContent=p.name;kind.textContent=p.kind;d.textContent=lag(p.delay)
+  d.className=p.delay==null?'muted':!p.delay?'fail':p.delay>300?'slow':'good'
+  tag.textContent=active?(auto?'自动选中':'已选中'):''
+  el.onclick=()=>run('select',{name:p.name})
+  grid.append(el)
+ }
+}
+async function run(op,data={}){
+ if(busy)return
+ const seq=++serial
+ if(op!=='status'){busy=true;draw();set('msg',op==='test'?'正在测试全部节点，请稍候…':'正在处理…')}
+ try{
+  const res=await fetch('/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+  const s=await res.json()
+  if(seq!==serial)return
+  if(!res.ok)throw Error(s.message||({port:'请检查端口是否被占用或保留（19091、19092）。'})[op]||s.error||'请求被拒绝')
+  state=s
+  if(op==='preview'){
+    set('msg','验证通过，Mihomo 可加载 '+s.imported+' 个节点。未测试连通性，未更改当前配置。')
+    return
+  }
+  if(op==='mode'){
+    set('msg',(s.on?'新连接已切换到':'下次启动将使用')+(s.mode==='global'?'全局模式，所有进入代理的连接都走当前节点。':'规则模式，按分流规则处理连接。'))
+    return
+  }
+  if(op==='import'){
+    $('link').value=''
+    set('msg','已导入 '+s.imported+' 个节点。'+(s.on?'已重新加载。':'现在可以点击「启动代理」。'))
+    return
+  }
+  if(op==='port'){
+    set('msg','已保存 127.0.0.1:'+s.port+'。请更新其他应用的代理地址，并完全退出代理版 Edge 后重新打开。')
+    return
+  }
+  if(op!=='status'||!$('msg').textContent||$('msg').textContent.startsWith('连接失败'))set('msg',({test:'测速完成',select:'已切换节点',edge:'已请求打开独立 Edge 窗口',update:'订阅已更新',stop:'已停止代理',start:'已启动代理'})[op]||'点击节点即可手动切换。')
+ }catch(e){
+  if(e instanceof TypeError){
+   set('msg','连接失败。请在这台电脑上双击解压目录中的 Panel.cmd，保持命令窗口打开，再访问 '+location.origin+'/ 。面板会自动重连。')
+   set('state','○  面板连接中断')
+   state={on:false}
+  }else set('msg','操作失败 · '+e.message)
+ }
+ finally{if(seq===serial){busy=false;draw();if(!state.port)set('state','○  面板未连接')}}
+}
+$('preview').onclick=()=>{
+ if($('link').reportValidity())run('preview',{link:$('link').value.trim()})
+}
+$('importForm').onsubmit=e=>{
+ e.preventDefault()
+ const link=$('link').value.trim()
+ if(!link)return set('msg','请先粘贴链接。')
+ if(!state.ready||confirm('验证成功后将替换当前订阅及节点列表，是否继续？'))run('import',{link})
+}
+$('portForm').onsubmit=e=>{
+ e.preventDefault()
+ const port=Number($('port').value)
+ if([19091,19092].includes(port))return set('msg','19091 和 19092 是保留端口，请换一个。')
+ if(!state.on||port===state.port||confirm('应用新端口后，使用旧端口的应用需要重新配置。继续？'))run('port',{port})
+}
+$('toggle').onclick=()=>{if(!state.on||confirm('停止后，使用此代理的连接将中断。继续？'))run(state.on?'stop':'start')}
+$('auto').onclick=()=>run('select',{name:'Auto'})
+for(const mode of ['rule','global'])$(mode).onclick=()=>run('mode',{mode})
+for(const op of ['test','update','edge'])$(op).onclick=()=>run(op)
+for(const id of ['sort','search','only'])$(id).oninput=draw
+if(location.protocol==='file:'){
+ document.querySelectorAll('button,input,select').forEach(el=>el.disabled=true)
+ set('state','○  本地文件预览')
+ set('current','请双击 Panel.cmd 启动')
+ set('info','先完整解压文件夹，保持启动窗口打开。请勿直接打开 panel.html。')
+ $('msg').innerHTML='启动后访问 <a href="http://127.0.0.1:19092/">http://127.0.0.1:19092/</a>。'
+}else{
+ run('status');setInterval(()=>{if(!document.hidden)run('status')},5000)
+}
+</script></html>
