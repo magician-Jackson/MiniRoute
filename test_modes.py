@@ -2,15 +2,28 @@ from pathlib import Path
 import tempfile,subprocess,os,route,shutil,sys
 with tempfile.TemporaryDirectory() as d:
  root=Path(d)
- for name in ['panel.py','route.py','panel.html','rules.json','edge_proxy.py']:
+ for name in ['panel.py','route.py','panel.html','rules.json','edge_proxy.py','windows_proxy.py']:
   (root/name).write_text(Path(name).read_text(encoding='utf-8-sig').replace('19091','19591').replace('19092','19592'),encoding='utf8')
  (root/'core').mkdir()
+ # Both the dashboard and its launcher must use an isolated settings store.
+ with (root/'windows_proxy.py').open('a',encoding='utf8') as mock:
+  mock.write("""
+from pathlib import Path
+mock_file=Path(__file__).with_name('mock.json')
+def read():
+ return Settings(**json.loads(mock_file.read_text())) if mock_file.exists() else Settings(1,'','localhost;127.*')
+def write(before,after):
+ assert read()==before
+ mock_file.write_text(json.dumps(vars(after)))
+""")
  shutil.copy(route.core,root/'core')
- env=dict(os.environ,LOCALAPPDATA=d,PYTHONUTF8='1')
+ (root/'profile').mkdir()
+ env=dict(os.environ,LOCALAPPDATA=str(root/'profile'),PYTHONUTF8='1')
  code=r"""
 import panel,route,edge_proxy,threading,socket,sys,time
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright,expect
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+system=route.system_proxy
 class Handler(BaseHTTPRequestHandler):
  def do_CONNECT(self):
   if self.path.endswith(':19684'):
@@ -55,6 +68,29 @@ try:
   page.set_default_timeout(5000)
   page.goto(panel.URL)
   page.wait_for_selector('#global:enabled')
+  page.check('#useSystem')
+  page.fill('#bypass','localhost;127.*;*.example.org')
+  page.check('#intranet')
+  page.click('#saveSystem')
+  page.wait_for_selector('#test:enabled')
+  assert '127.0.0.1:19681' in page.inner_text('#systemState'),page.inner_text('#msg')
+  current=system.read()
+  assert current.enabled and current.bypass=='localhost;127.*;*.example.org;<local>'
+  assert '--proxy-bypass-list='+current.bypass in edge_proxy.browser_args()
+  previous=panel.snapshot()['system']
+  system.write(current,system.replace(current,bypass='*.external.example'))
+  try:
+   system.save(19681,route.proxy_marker,True,previous)
+  except system.ProxyError:
+   pass
+  else:
+   raise AssertionError('Stale settings were accepted')
+  page.click('#readSystem')
+  expect(page.locator('#bypass')).to_have_value('*.external.example')
+  assert system.read().bypass=='*.external.example'
+  route.change_port(19682)
+  assert system.read().owns(19682)
+  route.change_port(19681)
   assert page.input_value('#strategy')=='unified'
   test(b'direct')
   for mode in ['global','rule','global']:
@@ -84,12 +120,16 @@ try:
    assert page.evaluate('document.documentElement.scrollWidth')==w
   b.close()
  panel.stop()
+ assert not system.read().enabled and panel.snapshot()['system']['paused']
  assert panel.snapshot()['mode']=='global'
  panel.launch()
  time.sleep(.5)
+ assert system.read().enabled
  assert panel.snapshot()['latency']==dict(unified=True,url='http://example.org:19684/test',samples=3,timeout=2500)
  test(b'proxy')
 finally:
  if route.running():panel.stop()
+ time.sleep(1)
 """
- subprocess.run([sys.executable,'-c',code],cwd=d,env=env,check=True)
+ (root/'run_test.py').write_text(code,encoding='utf8')
+ subprocess.run([sys.executable,str(root/'run_test.py')],env=env,check=True)

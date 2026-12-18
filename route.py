@@ -1,4 +1,5 @@
 import os, json, subprocess, secrets, sys, time, urllib.request as net
+import windows_proxy as system_proxy
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -220,6 +221,7 @@ import tempfile
 subscription = home/'sub.dat'
 port_file = home/'port.txt'
 mode_file = home/'mode.txt'
+proxy_marker = home/'system-proxy.paused'
 
 
 def saved_mode():
@@ -277,6 +279,7 @@ def change_port(port):
     active = running()
     temp = home/'port.tmp'
     temp.write_text(str(port))
+    moved = False
     try:
         if active:
             call('/configs','PATCH',{'mixed-port':port})
@@ -286,10 +289,13 @@ def change_port(port):
                 sock.sendall(b'\x05\x01\x00')
                 if sock.recv(2)!=b'\x05\x00':
                     raise RuntimeError()
+            moved = system_proxy.move_port(old, port)
         temp.replace(port_file)
     except Exception:
         if active:
             call('/configs','PATCH',{'mixed-port':old})
+        if moved:
+            system_proxy.move_port(port, old)
         raise
     finally:
         temp.unlink(missing_ok=True)
@@ -453,6 +459,7 @@ def start():
     check(conf)
     cfg.write_text(json.dumps(conf,ensure_ascii=False),encoding='utf8')
     proc = subprocess.Popen(cmd+['-f',str(cfg)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    initialized = False
     try:
         for _ in range(60):
             if proc.poll() is not None:
@@ -464,6 +471,8 @@ def start():
             raise TimeoutError()
         if saved_mode()=='global':
             apply_mode('global')
+        initialized = True
+        system_proxy.resume(proxy_port(), proxy_marker)
         print(f'HTTP + SOCKS5 127.0.0.1:{proxy_port()} | Ctrl+C to stop',flush=True)
         status()
         proc.wait()
@@ -473,6 +482,11 @@ def start():
         if proc.poll() is None:
             proc.terminate()
             proc.wait()
+        if initialized and cfg.exists() and not running():
+            # A newer instance may own this data directory by now.
+            last = json.loads(cfg.read_text(encoding='utf8'))
+            if last.get('secret') == conf['secret']:
+                system_proxy.pause(proxy_port() if port_file.exists() else conf['mixed-port'], proxy_marker)
 
 def status():
     print('Route:',call('/proxies/Route')['now'],'| Auto:',call('/proxies/Auto')['now'],flush=True)

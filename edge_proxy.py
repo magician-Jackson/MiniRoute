@@ -10,8 +10,10 @@ def browser_args():
     for root in ('ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA'):
         exe = Path(os.environ.get(root, '')) / 'Microsoft/Edge/Application/msedge.exe'
         if exe.is_file():
+            bypass = route.system_proxy.read().bypass
             return [str(exe), '--user-data-dir=' + str(route.home / 'EdgeProfile'),
                     f'--proxy-server=http://127.0.0.1:{route.proxy_port()}', '--disable-quic',
+                    *(['--proxy-bypass-list='+bypass] if bypass else []),
                     '--no-first-run', '--no-default-browser-check']
     raise FileNotFoundError('Microsoft Edge not found')
 

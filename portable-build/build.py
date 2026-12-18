@@ -24,7 +24,7 @@ target=Path.cwd()/'MiniRoute-Windows-x64-v2.zip'
 with ZipFile(target,'w',ZIP_DEFLATED,compresslevel=5) as out:
  def add(name,data):
   out.writestr('MiniRoute/'+name,data)
- for name in ['panel.py','panel.html','route.py','rules.json','edge_proxy.py','core/mihomo-windows-amd64-v1.exe']:
+ for name in ['panel.py','panel.html','route.py','windows_proxy.py','rules.json','edge_proxy.py','core/mihomo-windows-amd64-v1.exe']:
   add(name,Path(name).read_bytes())
  for f in map(Path,['Panel.cmd','start.cmd','select.cmd','status.cmd','update.cmd','Edge-Proxy.cmd']):
   text=f.read_text().replace('python ',r'"%~dp0runtime\python.exe" -X utf8 ').replace('-X utf8 -X utf8','-X utf8')

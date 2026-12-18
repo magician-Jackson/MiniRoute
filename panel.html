@@ -43,6 +43,19 @@ footer{margin:24px 0 40px}input{width:180px}button:focus-visible{outline:3px sol
 .foot{display:flex;align-items:center;justify-content:space-between;padding:0 14px 9px;gap:4px}
 .foot button{background:transparent;font-size:13px;padding:4px 9px;color:#08786f}
 @media(max-width:620px){#latencyForm label{flex:1 1 100px}#latencyForm .target{flex-basis:100%}}
+#systemForm{margin-top:12px;background:white;border:1px solid #dbe3ec;border-radius:14px;padding:16px 20px}
+#systemForm input{width:auto;accent-color:#08786f}
+#systemForm textarea{display:block;box-sizing:border-box;width:100%;margin:8px 0;padding:10px 12px;min-height:78px;resize:vertical;border:1px solid #dbe3ec;border-radius:9px;font:14px/1.55 Consolas,monospace;color:inherit;overflow-wrap:anywhere}
+#systemForm .apply{background:#08786f;color:white}
+#systemForm summary{cursor:pointer;font-weight:600}
+#systemForm details{margin:12px 0}
+#systemForm label{display:inline-flex;align-items:center;gap:6px}
+#systemForm #useSystem{appearance:none;width:38px;height:22px;background:#b5c1cb;border:0;padding:3px;border-radius:16px;cursor:pointer;margin:0}
+#useSystem:before{display:block;content:'';width:16px;height:16px;border-radius:50%;background:white}
+#systemForm #useSystem:checked{background:#08786f}
+#useSystem:checked:before{transform:translateX(16px)}
+#systemForm #useSystem:disabled{opacity:.6;cursor:default}
+#systemNote{display:block;max-width:100%;margin-top:7px}
 </style>
 <header><div class="brand"><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#0a847b"/><path d="M8 24V12l10 10 10-10v12" stroke="white" fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>MiniRoute</div><span class="muted" id="version">Mihomo</span></header>
 <main>
@@ -63,6 +76,16 @@ footer{margin:24px 0 40px}input{width:180px}button:focus-visible{outline:3px sol
 <div class="tools"><input id="port" type="number" required min="1" max="65535"><button id="save">保存端口</button></div>
 <small>HTTP 与 SOCKS5 共用，面板地址不变。</small></form>
 </div>
+<form id="systemForm">
+<div class="row"><div class="tools"><label><input type="checkbox" id="useSystem" role="switch"><b>Windows 系统代理</b></label><span id="systemState" class="muted">读取中…</span></div>
+<div class="tools"><button id="readSystem" type="button">重新读取</button><button class="apply" id="saveSystem">保存到 Windows</button></div></div>
+<details id="exceptions" open><summary id="bypassTitle">代理例外</summary>
+<textarea id="bypass" maxlength="8192" spellcheck="false" aria-label="代理例外列表" placeholder="localhost;127.*;*.example.org"></textarea>
+<label><input type="checkbox" id="intranet">本地 (Intranet) 地址不使用代理</label>
+<small style="display:block;margin-top:5px">用分号或换行分隔。&lt;local&gt; 由勾选框控制。&lt;-loopback&gt; 会取消 Chromium 默认的回环地址豁免，请保留 localhost 和 127.*。</small>
+</details>
+<small id="systemNote" role="status"></small>
+</form>
 <form id="latencyForm">
 <div class="tools">
 <label>测速模式<select id="strategy"><option value="unified">统一延迟</option><option value="first">首次连接</option></select></label>
@@ -82,8 +105,40 @@ footer{margin:24px 0 40px}input{width:180px}button:focus-visible{outline:3px sol
 <script>
 const $=id=>document.getElementById(id), set=(id,text)=>$(id).textContent=text
 let state={on:false},busy=false,serial=0
+let systemDirty=false,revision=''
+function showSystem(s){
+ const sys=s.system
+ const disabled=busy||!sys||sys.other
+ if(sys&&!systemDirty){
+  if(revision!==sys.revision||$('bypass').value!==sys.bypass)$('bypass').value=sys.bypass
+  $('intranet').checked=sys.local
+  $('useSystem').checked=sys.enabled||sys.paused
+  revision=sys.revision
+ }
+ const conflict=sys&&systemDirty&&revision!==sys.revision
+ for(const id of ['bypass','intranet','useSystem'])$(id).disabled=disabled
+ $('useSystem').disabled=disabled||(!s.on&&!sys.enabled&&!sys.paused)
+ $('readSystem').disabled=busy
+ $('saveSystem').disabled=disabled||conflict||!systemDirty
+ set('systemState',!sys?'无法读取':sys.other?'其他代理正在使用':sys.enabled?'已开启 · 127.0.0.1:'+s.port:sys.paused?'已暂停 · 启动时恢复':'未开启')
+ set('bypassTitle','代理例外 · '+$('bypass').value.split(/[;；\r\n]/).filter(x=>x.trim()).length+' 条')
+ set('systemNote',conflict?'Windows 设置已变化。请先复制需要保留的编辑内容，再重新读取。':
+  sys?.other?'为避免覆盖其他代理，请先在 Windows 中关闭原手动代理。':
+  systemDirty?'尚未保存。更改会写入当前用户的 Windows 手动代理设置。':
+  '例外列表从系统同步。修改后请彻底退出并重新打开代理版 Edge。')
+}
+for(const id of ['bypass','intranet','useSystem'])$(id).oninput=()=>{systemDirty=true;showSystem(state)}
+$('readSystem').onclick=()=>{
+ if(systemDirty&&!confirm('放弃未保存的编辑，读取最新 Windows 设置？'))return
+ systemDirty=false;revision='';run('status')
+}
+$('systemForm').onsubmit=e=>{
+ e.preventDefault()
+ run('system',{enabled:$('useSystem').checked,bypass:$('bypass').value,local:$('intranet').checked,revision})
+}
 const lag=d=>d==null?'未测速':d===0?'失败':d+' ms'
 function draw(){
+ showSystem(state)
  const s=state,list=s.nodes||[],auto=s.selected==='Auto',name=auto?s.auto:s.selected
  set('version','Mihomo '+(s.version||''));set('state',s.on?'●  代理运行中':'○  代理已停止')
  set('toggle',s.on?'停止代理':'启动代理');set('current',s.on?name:'代理未启动')
@@ -151,6 +206,11 @@ async function run(op,data={}){
   if(seq!==serial)return
   if(!res.ok)throw Error(s.message||({port:'请检查端口是否被占用或保留（19091、19092）。'})[op]||s.error||'请求被拒绝')
   state=s
+  if(op==='system'){
+    systemDirty=false
+    set('msg','已保存并回读 Windows 代理设置。')
+    return
+  }
   if(op==='latency'){
     set('msg','测速设置已保存。'+(s.on?'可点击单个节点的「测速」或「全部测速」。':'启动代理后生效。'))
     return

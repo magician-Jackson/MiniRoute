@@ -47,6 +47,10 @@ def measure(name=None):
 def snapshot():
     info=dict(port=r.proxy_port(), subscribed=r.subscription.exists(), ready=r.nodes.exists(),
               latency=r.latency())
+    try:
+        info['system'] = r.system_proxy.describe(info['port'], r.proxy_marker)
+    except OSError:
+        info['system'] = None
     if not r.running():
         return dict(on=False,mode=r.saved_mode(),**info)
     group = r.call('/proxies/Route')
@@ -91,8 +95,14 @@ def stop():
             script = ("$p=Get-Process -Id "+str(pid)+" -ErrorAction Stop; "
                       "if ($p.Path -ne (Resolve-Path '.\\core\\mihomo-windows-amd64-v1.exe').Path) {exit 1}; "
                       "$p.Kill(); $p.WaitForExit()")
-            subprocess.run([str(system/'WindowsPowerShell/v1.0/powershell.exe'),'-NoProfile','-Command',script],cwd=r.base,
-                           check=True,timeout=8)
+            r.system_proxy.pause(r.proxy_port(), r.proxy_marker)
+            try:
+                subprocess.run([str(system/'WindowsPowerShell/v1.0/powershell.exe'),'-NoProfile','-Command',script],cwd=r.base,
+                               check=True,timeout=8)
+            except Exception:
+                if r.running():
+                    r.system_proxy.resume(r.proxy_port(), r.proxy_marker)
+                raise
             return
     raise RuntimeError()
 
@@ -100,7 +110,9 @@ def stop():
 def action(op, data):
     if op in ('stop','start','update','import','latency'):
         measurements.clear()
-    if op=='latency':
+    if op=='system':
+        r.system_proxy.save(r.proxy_port(),r.proxy_marker,r.running(),data)
+    elif op=='latency':
         r.save_latency(data)
     elif op=='mode':
         r.change_mode(data['mode'])
@@ -159,7 +171,7 @@ class Page(BaseHTTPRequestHandler):
             return self.reply({},403)
         try:
             size=int(self.headers['Content-Length'])
-            if not 0<size<=16384:
+            if not 0<size<=65536:
                 return self.reply({},400)
             data=json.loads(self.rfile.read(size))
             with lock:
@@ -167,7 +179,7 @@ class Page(BaseHTTPRequestHandler):
                 result=snapshot()
                 if count:
                     result['imported']=count
-        except r.ImportProblem as e:
+        except (r.ImportProblem,r.system_proxy.ProxyError) as e:
             return self.reply({'message':str(e)},400)
         except FileNotFoundError as e:
             missing=r.Path(e.filename).name if e.filename else '程序组件'

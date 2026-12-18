@@ -1,6 +1,6 @@
 # MiniRoute
 
-在 Windows 上用本地网页管理 [Mihomo](https://github.com/MetaCubeX/mihomo)。从订阅链接导入节点，按延迟选择线路，在规则和全局模式之间切换。自带独立的 Edge 启动入口，无需修改 Windows 系统代理。
+在 Windows 上用本地网页管理 [Mihomo](https://github.com/MetaCubeX/mihomo)。从订阅链接导入节点，按延迟选择线路，在规则和全局模式之间切换。可以单独启动代理版 Edge，也可以同步 Windows 手动代理与例外列表。
 
 **[下载 Windows x64 免安装版](https://github.com/magician-Jackson/MiniRoute/releases/latest)** · [从源码运行](#从源码运行) · [常见问题](#常见问题)
 
@@ -30,6 +30,15 @@
 - **规则模式**按 [rules.json](rules.json) 顺序匹配。默认直连 localhost、`.local`、`.cn` 和列出的本地 IP 网段，其余走所选节点。内网域名可在 `MATCH,Route` 前添加 `"DOMAIN-SUFFIX,corp.example,DIRECT"`，然后重启代理。
 - **全局模式**让所有送入本机代理的新连接使用当前节点，包括内网目标。未设置代理的应用仍按原方式联网。切换模式后，已有连接可能需要重新建立。
 - **自动选择**每 5 分钟按保存的测速地址检测一次，切换容差为 50 ms。测速会使用节点流量。
+
+## Windows 系统代理与例外
+
+1. 启动内核后，在面板打开 **Windows 系统代理**。检查本机端口和例外列表，点击 **保存到 Windows**。这会写入当前用户的手动代理设置，不修改 PAC、自动检测或 WinHTTP。
+2. 用分号或换行分隔例外，例如 `localhost;127.*;10.*;192.168.*;*.example.org`。勾选 **本地 (Intranet) 地址不使用代理** 对应 `<local>`。Chromium 的 `<-loopback>` 会撤销默认回环豁免，并非“绕过本地”的开关。详见 [Chromium 代理规则](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md)。
+3. 面板每 5 秒读取 Windows 设置。编辑期间若外部设置发生变化，请先保留草稿，再点击 **重新读取**。检测到其他手动代理时，面板会阻止覆盖。
+4. 当系统代理指向当前 MiniRoute 端口时，修改端口会同步更新 Windows。正常停止时暂停该代理，重启时若设置未变则恢复。若要持续关闭，请取消开关并保存。异常退出后若网络不通，请检查 Windows 手动代理。
+
+例外由使用 Windows 代理的应用处理，具体匹配规则取决于客户端。代理版 Edge 在启动时读取例外，修改后请完全退出该独立实例再打开。自行指定 HTTP/SOCKS5 的应用可能忽略系统设置，内网访问请另外配置应用例外或使用规则模式。请勿将实际内网列表贴到公开 Issue 中。
 
 ## 测速设置
 
